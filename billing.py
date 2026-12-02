@@ -1,9 +1,9 @@
 """
 COWD billing logic (no GUI): input helpers and the model classes
-Customer, Meter and Tariff, plus a Records container for customers and tariffs.
-Python 3.10+ standard library only.
+Customer, Meter, Tariff and Billing, plus a Records container that validates readings
+and computes bills. Python 3.10+ standard library only.
 
-Later steps add the Billing and Payment classes and the bill/payment methods on Records.
+Later steps add payments (the Payment class, balances and credit) and storage.
 """
 
 import re
@@ -97,6 +97,29 @@ class Tariff:
         return charges
 
 
+# ---------------------------------------------------------------- bills
+class Billing:
+    """One computed bill. It copies the customer, meter and tariff details it was
+    calculated from, so changing a tariff later never changes a saved bill."""
+
+    def __init__(self, bill_id, customer, period, tariff, previous, current, usage):
+        self.bill_id = bill_id
+        self.account = customer.account
+        self.name = customer.name
+        self.classification = customer.classification
+        self.area = customer.area
+        self.meter_id = customer.meter.meter_id
+        self.size = customer.meter.size
+        self.period = period
+        self.source = tariff.source
+        self.rate_description = describe(tariff)
+        self.previous = previous
+        self.current = current
+        self.usage = usage
+        self.charges = tariff.itemize(usage)
+        self.total = sum((value for _, value in self.charges), ZERO)
+
+
 def describe(tariff):
     parts = []
     for upper, rate in tariff.brackets:
@@ -133,6 +156,7 @@ class Records:
     def __init__(self):
         self.customers = []
         self.tariffs = []
+        self.bills = []
 
     def customer(self, account):
         for customer in self.customers:
@@ -153,3 +177,42 @@ class Records:
             self.tariffs.append(tariff)
         else:
             self.tariffs[self.tariffs.index(replace)] = tariff
+
+    def build_bill(self, customer, period, previous, current, adjustment=None, bill_id="PREVIEW"):
+        """Validate and compute a bill WITHOUT storing it (used by Preview and by issue)."""
+        if not customer.active or customer.meter is None:
+            raise ValueError("Choose an active customer with an assigned meter.")
+        matches = []
+        for tariff in self.tariffs:
+            if (tariff.area == customer.area
+                    and tariff.classification.casefold() == customer.classification.casefold()
+                    and tariff.size.casefold() == customer.meter.size.casefold()
+                    and tariff.start <= period <= tariff.end):
+                matches.append(tariff)
+        if len(matches) != 1:
+            raise ValueError("Exactly one matching tariff is required for this service area, class, "
+                             "meter size, and month.")
+        usage = customer.meter.consumption(previous, current)
+        bill = Billing(bill_id, customer, period, matches[0], previous, current, usage)
+        if adjustment:
+            label, value, source = adjustment
+            if bill.total + value < ZERO:
+                raise ValueError("A credit cannot exceed the current water charge.")
+            bill.charges.append((f"{label} ({source})", value))
+            bill.total += value
+        return bill
+
+    def issue(self, customer, period, previous, current, adjustment=None):
+        """Build a bill and save it. An account can have only one bill per month."""
+        for bill in self.bills:
+            if bill.account == customer.account and bill.period == period:
+                raise ValueError("This account already has a bill for that month.")
+        bill = self.build_bill(customer, period, previous, current, adjustment,
+                               f"B{len(self.bills) + 1:04d}")
+        self.bills.append(bill)
+        return bill
+
+    def last_reading(self, account):
+        """Current reading on the account's most recent bill, or None if it has none."""
+        bills = [bill for bill in self.bills if bill.account == account]
+        return max(bills, key=lambda bill: bill.period).current if bills else None
