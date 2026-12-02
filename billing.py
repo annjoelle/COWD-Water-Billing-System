@@ -1,9 +1,9 @@
 """
 COWD billing logic (no GUI): input helpers and the model classes
-Customer, Meter, Tariff and Billing, plus a Records container that validates readings
-and computes bills. Python 3.10+ standard library only.
+Customer, Meter, Tariff, Payment and Billing, plus a Records container that validates
+readings, computes bills and processes payments. Python 3.10+ standard library only.
 
-Later steps add payments (the Payment class, balances and credit) and storage.
+A later step adds storage and the Tkinter screens.
 """
 
 import re
@@ -56,6 +56,7 @@ class Customer:
         self.area = area
         self.meter = None
         self.active = True
+        self.credit = ZERO          # overpayments kept for future bills
 
 
 class Meter:
@@ -97,7 +98,15 @@ class Tariff:
         return charges
 
 
-# ---------------------------------------------------------------- bills
+# ---------------------------------------------------------------- payments and bills
+class Payment:
+    """Money applied to one bill. source is "Cash" or "Credit" (credit from an earlier overpayment)."""
+
+    def __init__(self, applied, source="Cash"):
+        self.applied = applied
+        self.source = source
+
+
 class Billing:
     """One computed bill. It copies the customer, meter and tariff details it was
     calculated from, so changing a tariff later never changes a saved bill."""
@@ -118,6 +127,23 @@ class Billing:
         self.usage = usage
         self.charges = tariff.itemize(usage)
         self.total = sum((value for _, value in self.charges), ZERO)
+        self.payments = []
+
+    def collected(self):
+        return sum((payment.applied for payment in self.payments), ZERO)
+
+    def balance(self):
+        return self.total - self.collected()
+
+    def status(self):
+        if self.balance() == ZERO:
+            return "Paid"
+        if self.payments:
+            return "Partial"
+        return "Unpaid"
+
+    def paid_by(self, source):
+        return sum((payment.applied for payment in self.payments if payment.source == source), ZERO)
 
 
 def describe(tariff):
@@ -152,6 +178,16 @@ def parse_brackets(text, lower):
 
 
 # ---------------------------------------------------------------- records
+class Receipt:
+    """Result of a payment: how it was split across bills and how much became credit."""
+
+    def __init__(self, received, allocations, kept):
+        self.received = received
+        self.allocations = allocations          # [(bill, amount)], oldest bill first
+        self.kept = kept
+        self.applied = sum((amount for _, amount in allocations), ZERO)
+
+
 class Records:
     def __init__(self):
         self.customers = []
@@ -209,6 +245,10 @@ class Records:
                 raise ValueError("This account already has a bill for that month.")
         bill = self.build_bill(customer, period, previous, current, adjustment,
                                f"B{len(self.bills) + 1:04d}")
+        used = min(customer.credit, bill.balance())
+        if used > ZERO:                          # credit from earlier overpayments pays first
+            bill.payments.append(Payment(used, "Credit"))
+            customer.credit -= used
         self.bills.append(bill)
         return bill
 
@@ -216,3 +256,37 @@ class Records:
         """Current reading on the account's most recent bill, or None if it has none."""
         bills = [bill for bill in self.bills if bill.account == account]
         return max(bills, key=lambda bill: bill.period).current if bills else None
+
+    def unpaid_bills(self, account):
+        return sorted((bill for bill in self.bills if bill.account == account and bill.balance() > ZERO),
+                      key=lambda bill: (bill.period, bill.bill_id))
+
+    def outstanding(self, account):
+        return sum((bill.balance() for bill in self.unpaid_bills(account)), ZERO)
+
+    def earlier_balance(self, bill):
+        """Unpaid amount on the account's bills from months before this bill (balance forward)."""
+        return sum((earlier.balance() for earlier in self.bills
+                    if earlier.account == bill.account and earlier.period < bill.period), ZERO)
+
+    def plan_payment(self, account, received):
+        """Split a payment across unpaid bills, oldest first. Nothing is changed.
+        Returns ([(bill, amount)], leftover); the leftover would become credit."""
+        left, plan = received, []
+        for bill in self.unpaid_bills(account):
+            if left <= ZERO:
+                break
+            use = min(left, bill.balance())
+            plan.append((bill, use))
+            left -= use
+        return plan, left
+
+    def receive_payment(self, customer, received):
+        """Record cash from a customer: oldest unpaid bill first, any excess kept as credit."""
+        if received <= ZERO:
+            raise ValueError("Payment must be greater than zero.")
+        plan, kept = self.plan_payment(customer.account, received)
+        for bill, amount in plan:
+            bill.payments.append(Payment(amount, "Cash"))
+        customer.credit += kept
+        return Receipt(received, plan, kept)
