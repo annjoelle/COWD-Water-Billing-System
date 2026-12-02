@@ -3,7 +3,7 @@ COWD billing logic (no GUI): input helpers and the model classes
 Customer, Meter, Tariff, Payment and Billing, plus a Records container that validates
 readings, computes bills and processes payments. Python 3.10+ standard library only.
 
-A later step adds storage and the Tkinter screens.
+storage.py saves and loads these objects. A later step adds the Tkinter screens.
 """
 
 import re
@@ -128,6 +128,13 @@ class Billing:
         self.charges = tariff.itemize(usage)
         self.total = sum((value for _, value in self.charges), ZERO)
         self.payments = []
+
+    @classmethod
+    def restore(cls, **fields):
+        """Rebuild a saved bill exactly as stored, without recalculating (used by storage.py)."""
+        bill = cls.__new__(cls)
+        bill.__dict__.update(fields)
+        return bill
 
     def collected(self):
         return sum((payment.applied for payment in self.payments), ZERO)
