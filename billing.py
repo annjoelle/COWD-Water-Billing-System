@@ -1,11 +1,9 @@
 """
 COWD billing logic (no GUI): input helpers and the model classes
-Customer, Meter, Tariff, Payment and Billing, plus a Records container that validates
-readings, computes bills and processes payments. Python 3.10+ standard library only.
-
-storage.py saves and loads these objects. A later step adds the Tkinter screens.
+Customer, Meter, Tariff, Payment, Billing and Records. Python 3.10+ standard library only.
 """
 
+import calendar
 import re
 from datetime import date
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
@@ -16,6 +14,7 @@ MAIN_AREA = "Main Service Area"
 OUTSIDE_AREA = "Outside Service Area"
 SERVICE_AREAS = (MAIN_AREA, OUTSIDE_AREA)
 ONGOING = "9999-12"          # a tariff's last month when it has no end date
+MONTH_NAMES = list(calendar.month_name)[1:]
 
 
 # ---------------------------------------------------------------- helpers
@@ -46,7 +45,21 @@ def peso(value):
     return f"PHP {value:,.2f}"
 
 
-# ---------------------------------------------------------------- customers and meters
+def period_label(period):
+    """'2027-01' -> 'January 2027'."""
+    year, number_ = period.split("-")
+    return f"{MONTH_NAMES[int(number_) - 1]} {year}"
+
+
+def parse_label(label):
+    """'January 2027' -> '2027-01'. Anything else (such as 'All months') -> ''."""
+    name, _, year = label.rpartition(" ")
+    if name in MONTH_NAMES and year.isdigit():
+        return month(f"{year}-{MONTH_NAMES.index(name) + 1:02d}")
+    return ""
+
+
+# ---------------------------------------------------------------- model classes
 class Customer:
     def __init__(self, account, name, classification, business, area=MAIN_AREA):
         self.account = account
@@ -70,7 +83,6 @@ class Meter:
         return current - previous
 
 
-# ---------------------------------------------------------------- tariffs and rate tables
 class Tariff:
     def __init__(self, classification, size, start, end, minimum, included, brackets, source,
                  area=MAIN_AREA):
@@ -98,7 +110,6 @@ class Tariff:
         return charges
 
 
-# ---------------------------------------------------------------- payments and bills
 class Payment:
     """Money applied to one bill. source is "Cash" or "Credit" (credit from an earlier overpayment)."""
 
@@ -108,9 +119,6 @@ class Payment:
 
 
 class Billing:
-    """One computed bill. It copies the customer, meter and tariff details it was
-    calculated from, so changing a tariff later never changes a saved bill."""
-
     def __init__(self, bill_id, customer, period, tariff, previous, current, usage):
         self.bill_id = bill_id
         self.account = customer.account
@@ -129,13 +137,6 @@ class Billing:
         self.total = sum((value for _, value in self.charges), ZERO)
         self.payments = []
 
-    @classmethod
-    def restore(cls, **fields):
-        """Rebuild a saved bill exactly as stored, without recalculating (used by storage.py)."""
-        bill = cls.__new__(cls)
-        bill.__dict__.update(fields)
-        return bill
-
     def collected(self):
         return sum((payment.applied for payment in self.payments), ZERO)
 
@@ -151,6 +152,13 @@ class Billing:
 
     def paid_by(self, source):
         return sum((payment.applied for payment in self.payments if payment.source == source), ZERO)
+
+    @classmethod
+    def restore(cls, **fields):
+        """Rebuild a saved bill exactly as stored, without recalculating (used by storage.py)."""
+        bill = cls.__new__(cls)
+        bill.__dict__.update(fields)
+        return bill
 
 
 def describe(tariff):
@@ -184,7 +192,6 @@ def parse_brackets(text, lower):
     return brackets
 
 
-# ---------------------------------------------------------------- records
 class Receipt:
     """Result of a payment: how it was split across bills and how much became credit."""
 
@@ -246,7 +253,6 @@ class Records:
         return bill
 
     def issue(self, customer, period, previous, current, adjustment=None):
-        """Build a bill and save it. An account can have only one bill per month."""
         for bill in self.bills:
             if bill.account == customer.account and bill.period == period:
                 raise ValueError("This account already has a bill for that month.")
@@ -271,11 +277,6 @@ class Records:
     def outstanding(self, account):
         return sum((bill.balance() for bill in self.unpaid_bills(account)), ZERO)
 
-    def earlier_balance(self, bill):
-        """Unpaid amount on the account's bills from months before this bill (balance forward)."""
-        return sum((earlier.balance() for earlier in self.bills
-                    if earlier.account == bill.account and earlier.period < bill.period), ZERO)
-
     def plan_payment(self, account, received):
         """Split a payment across unpaid bills, oldest first. Nothing is changed.
         Returns ([(bill, amount)], leftover); the leftover would become credit."""
@@ -289,7 +290,6 @@ class Records:
         return plan, left
 
     def receive_payment(self, customer, received):
-        """Record cash from a customer: oldest unpaid bill first, any excess kept as credit."""
         if received <= ZERO:
             raise ValueError("Payment must be greater than zero.")
         plan, kept = self.plan_payment(customer.account, received)
@@ -297,3 +297,30 @@ class Records:
             bill.payments.append(Payment(amount, "Cash"))
         customer.credit += kept
         return Receipt(received, plan, kept)
+
+    def earlier_balance(self, bill):
+        return sum((earlier.balance() for earlier in self.bills
+                    if earlier.account == bill.account and earlier.period < bill.period), ZERO)
+
+    def summary(self, period="", area=""):
+        rows = {}
+        if not period:
+            for customer in self.customers:
+                if customer.active and (not area or customer.area == area):
+                    row = rows.setdefault(customer.classification, [set(), ZERO, ZERO, ZERO, ZERO])
+                    row[0].add(customer.account)
+        for bill in self.bills:
+            if period and bill.period != period:
+                continue
+            if area and bill.area != area:
+                continue
+            row = rows.setdefault(bill.classification, [set(), ZERO, ZERO, ZERO, ZERO])
+            if period:
+                row[0].add(bill.account)
+            row[1] += bill.usage
+            row[2] += bill.total
+            row[3] += bill.collected()
+            row[4] += bill.balance()
+        return rows
+
+
