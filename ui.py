@@ -589,7 +589,6 @@ class App:
     def save_bill(self):
         customer, period, previous, current = self.read_form()
         bill = self.records.issue(customer, period, previous, current)
-        self.persist()
         self.render_bill(self.result, bill)
         self.refresh()
         return f"{bill.bill_id} saved for {peso(bill.total)}." + self.alert_text(bill)

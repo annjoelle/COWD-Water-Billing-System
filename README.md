@@ -1,84 +1,177 @@
 # COWD Water Billing
 
-A Python desktop application for a CS112 water billing simulation. This is a reconstruction of the existing application, built step by step. It is not an official billing system, so use fictional data only.
+A desktop app that simulates water billing for the Cagayan de Oro Water District (COWD). It is a **CS112 academic project**, not an official billing system, so use fictional data only.
 
-## Progress
+It uses only the Python standard library, so there is nothing to install. Everything you enter is **saved automatically** to a JSON file (`cowd_data.json`) next to the program, so customers, tariffs, bills, payments, and credits are still there the next time you open it.
 
-| Step | Added |
-|---|---|
-| 1 | Project scaffold: an empty window |
-| 2 | Customer and meter classes, tariff system and rate tables |
-| 3 | **Billing computation and validation** (this step) |
-| Next | Payments, then storage and the Tkinter screens |
+## What it does
 
-## What earlier steps added
+- Keeps a directory of customers, their meters, and the **service area** each one belongs to.
+- Computes a bill from meter readings using tiered (bracketed) water rates from that customer's service area.
+- Works for any billing month from January 2026 onward, with a month and year picker that grows with the calendar.
+- Saves bills, records cash payments, and tracks balances (Unpaid, Partial, Paid).
+- Carries money forward: an **overpayment becomes credit** that pays the next bill, and an **underpayment becomes a balance forward** that is due on the next bill.
+- Shows summary numbers on a dashboard and exports a report to CSV.
 
-- `Customer` and `Meter` classes. A customer has an account, name, classification, optional business type and **service area** (Main or Outside). A meter has an ID and size, and can compute consumption from two readings (the current reading cannot be below the previous one).
-- `Tariff` class. A tariff holds the service area, classification, meter size, first and last month, minimum charge, included volume, rate brackets and source note. `itemize()` turns a usage amount into itemized charges.
-- `Records` holds the customers and tariffs. `save_tariff()` blocks overlapping rate profiles for the same area, class and meter size.
-- `rates.py` holds the built-in rate tables, one per service area, and `seed_tariffs()`, which loads them (45 tariffs).
+## Requirements
 
-Rates have no end date, so a tariff's last month is stored as `9999-12`.
-
-## What this step adds
-
-Bill computation and its validation, still with no screens.
-
-- `Billing` class: one computed bill with its itemized charges and total. It copies the customer, meter and tariff details it used, so editing a tariff later never changes a saved bill.
-- `Records.build_bill()` validates and computes a bill **without saving it** (this is what Preview will use):
-  1. The customer must be active and have a meter.
-  2. Exactly one tariff must match the customer's service area, classification, meter size and billing month. A missing match is an error.
-  3. Usage is the current reading minus the previous reading. A current reading below the previous one is an error.
-  4. Charges are the minimum (covers the first 10 m³) plus each bracket's units × rate, rounded half up to the cent.
-  5. An optional adjustment (label, amount, reference) is added as a separate line. A credit larger than the water charge is refused.
-- `Records.issue()` builds the bill and saves it with an ID (`B0001`, `B0002`, ...). An account can have only **one bill per month**. A bill that fails validation is not saved and does not use up an ID.
-- `Records.last_reading()` returns the current reading on an account's latest bill, for filling in the next previous reading.
-
-Worked example, 1/2 inch Residential, Main Service Area, 45 m³ (readings 100 to 145):
-
-| Charge | Computation | PHP |
-|---|---|---|
-| Minimum (first 10 m³) | | 218.40 |
-| 11 to 20 m³ | 10 × 30.55 | 305.50 |
-| 21 to 30 m³ | 10 × 31.85 | 318.50 |
-| 31 to 40 m³ | 10 × 33.65 | 336.50 |
-| Above 40 m³ | 5 × 36.00 | 180.00 |
-| **Total** | | **1,358.90** |
-
-Not in this step: payments, balances, credit and carry-forward.
+- Python 3.10 or newer with Tkinter (included in the standard Windows installer from python.org)
+- Nothing else to install.
 
 ## Run it
 
-Python 3.10 or newer with Tkinter, nothing else to install:
+Keep all the files in the same folder, open a terminal there, and run:
 
-```sh
+```powershell
 python main.py
-```
-
-The window only shows the loaded tariffs and one sample bill. The screens come in a later step.
-
-## Test it (no Tkinter needed)
-
-```sh
-python -m unittest -v
 ```
 
 ## Project layout
 
 | File | Contents |
 |---|---|
-| `main.py` | Entry point. Loads the rate tables and opens the window. |
-| `billing.py` | Input helpers and the `Customer`, `Meter`, `Tariff`, `Billing` and `Records` classes, including bill computation and validation. |
+| `main.py` | Entry point. Creates the window and starts the app. This is the file you run. |
+| `billing.py` | The billing logic, with no Tkinter: input helpers and the `Customer`, `Meter`, `Tariff`, `Billing`, `Payment` and `Records` classes, including credit and payment allocation. |
 | `rates.py` | The built-in rate tables (`RATE_TABLES`) and `seed_tariffs`. Edit this file when new rates are published. |
-| `test_billing.py` | Automated tests for the classes, rate tables, bill computation and validation. |
+| `storage.py` | Saves and loads everything as JSON (`cowd_data.json`). |
+| `ui.py` | The Tkinter interface: theme, sidebar, the six screens, dialogs, and CSV export. |
+| `test_billing.py` | Automated tests for the billing logic, rates, and storage. |
+| `cowd_data.json` | Created the first time you save something. This is your data. |
+
+`billing.py`, `rates.py` and `storage.py` do not import Tkinter, so they can be tested on their own. Run the tests from this folder:
+
+```powershell
+python -m unittest -v
+```
+
+## Quick start (5 minutes)
+
+1. On the **Dashboard**, click **Load practice example**. This adds four fictional customers, each with a 1/2 inch meter:
+   - Sample Resident (Residential, Main Service Area)
+   - Sample Office (Government, Main Service Area)
+   - Sample Shop (Commercial, Main Service Area)
+   - Sample Subdivision Resident (Residential, Youngsville Subdivision)
+
+   It also fills in the billing form for "Sample Resident" with readings of 100 → 145 m³ for November 2026.
+2. You land on **Readings & Billing**. Click **Compute preview**. The itemized bill for 45 m³ appears, totaling **PHP 1,358.90**. Nothing is saved yet.
+3. To see the other service area, choose "Sample Subdivision Resident" in the account list and preview again. The same 45 m³ now costs **PHP 1,448.90**. (Choosing an account fills in the previous reading from that customer's last saved bill, or clears it if there is none, so re-enter 100 and 145 for this customer.)
+4. Click **Save bill**. The bill is posted as `B0001`.
+5. Go to **Payments & History**, click the bill in the list, then click **Record payment**.
+6. Enter the cash received. The dialog shows how much is applied to unpaid bills, how much is kept as credit, and what is still unpaid. Click **Confirm payment**.
+7. Go to **Reports**, optionally pick a month and a service area, and click **Export CSV**.
+
+### Try credit and carry-forward
+
+Starting from "Sample Resident" and bill `B0001` (PHP 1,358.90):
+
+1. Record a payment of **1500.00**. The bill is Paid, **PHP 141.10** is kept as credit, and the Dashboard's **Credit held** card shows it.
+2. On **Readings & Billing**, choose Sample Resident again. The previous reading fills in as 145.00. Set the month to **December 2026**, enter a current reading of 155 (10 m³), and preview. The minimum charge of PHP 218.40 is reduced by the PHP 141.10 credit, leaving **PHP 77.30** to pay. Save it and the credit is used up.
+3. Instead of paying 1500.00 in step 1, try paying only **1000.00**. The bill stays Partial with PHP 358.90 unpaid, and that amount shows as **Balance forward** on the next month's bill.
+
+The practice example only loads when there are no customers yet. Because your data is now saved, it will not load again on a later run. To start over, close the app and delete `cowd_data.json`.
+
+## The screens
+
+| Screen | What it does |
+|---|---|
+| **Dashboard** | Six summary cards: active customers, water billed, total billed, collections, outstanding, and credit held. Also has the practice example button. |
+| **Customers & Meters** | Add, edit, and search customers. Each has an account ID, name, classification, **service area**, optional business type, and a meter (ID and size). The meter sizes offered depend on the service area chosen. "Remove / deactivate" marks the account inactive but keeps its billing history and any credit. |
+| **Tariffs** | View, add, and edit rate schedules: service area, classification, meter size, first and last month, minimum charge, included volume, and brackets. A blank last month means the schedule is ongoing. |
+| **Readings & Billing** | Choose a customer, then a billing month and year. The previous reading fills in from the customer's last saved bill, and you enter the current reading, preview, then save. An optional alert threshold warns you about high usage. |
+| **Payments & History** | Filter bills by customer or month, view the full itemized statement, and record payments. The month filter lists the months that have bills. |
+| **Reports** | Totals per classification (customers, usage, billed, collected, balance) for a chosen month and service area, with CSV export. |
+
+## Billing months
+
+Pick the billing month with the **month dropdown and year box** on Readings & Billing. The year box offers this year and the next five, plus any year already used by a bill or tariff, and you can also type any four-digit year.
+
+The built-in rates start in January 2026 and have **no end date**, so any month from January 2026 onward can be billed. Billing a month before the first tariff fails with the usual "exactly one matching tariff" error. To bill earlier months, add tariffs for them on the **Tariffs** screen.
+
+## Service areas
+
+COWD publishes a separate rate table for each area. Every customer belongs to one, and is billed only from that area's table.
+
+| Service area | Meter sizes with rates | Source note |
+|---|---|---|
+| **Main Service Area** | 1/2", 3/4", 1", 1 1/2", 2", 3", 4", 10" | Published schedule, effective 1 May 2014 |
+| **Youngsville Subdivision** (outside service area) | 1/2", 3/4", 1", 1 1/2", 2", 3", 4" (no 10") | Published schedule, effective date not stated |
+
+A customer's meter size must exist in their area's table. For example, a 10 inch meter can be set up in the Main Service Area but not in Youngsville.
+
+Residential and Government accounts share one published rate group in both areas. Commercial accounts use the "Commercial / Industrial" group. There is no separate Industrial class, so set up industrial customers as Commercial.
+
+## How a bill is calculated
+
+1. **Usage** = current reading − previous reading, in cubic meters (m³). The current reading cannot be lower than the previous one.
+2. The app finds the one tariff that matches the customer's service area, classification, meter size, and billing month. If none or more than one match, it shows an error.
+3. Every bill starts with a **minimum charge** that covers the first 10 m³.
+4. Usage beyond that is charged by bracket, each with its own rate per m³.
+5. If the customer has **credit** from an earlier overpayment, it is applied to the new bill automatically when you save it.
+
+Rates per m³ for 1/2 inch Residential and Government accounts:
+
+| Usage range | Main Service Area | Youngsville Subdivision |
+|---|---|---|
+| First 10 m³ | Covered by the PHP 218.40 minimum | Covered by the PHP 238.40 minimum |
+| 11–20 m³ | PHP 30.55 | PHP 32.55 |
+| 21–30 m³ | PHP 31.85 | PHP 33.85 |
+| 31–40 m³ | PHP 33.65 | PHP 35.65 |
+| 41 m³ and up | PHP 36.00 | PHP 38.00 |
+
+Example, 45 m³ in the Main Service Area: 218.40 + (10 × 30.55) + (10 × 31.85) + (10 × 33.65) + (5 × 36.00) = **PHP 1,358.90**.
+
+The same usage in Youngsville: 238.40 + (10 × 32.55) + (10 × 33.85) + (10 × 35.65) + (5 × 38.00) = **PHP 1,448.90**.
+
+Commercial rates are higher: Main Service Area brackets are 61.10, 63.70, 67.30, and 72.00, and Youngsville brackets are 65.10, 67.70, 71.30, and 76.00. Larger meters have higher minimum charges. See the **Tariffs** screen for every value.
+
+An account can only have one bill per month. A saved bill keeps the rates it was created with, so editing a tariff later does not change past bills.
+
+## Payments, credit, and balance forward
+
+- A payment goes to the customer's **oldest unpaid bill first**, then the next oldest, and so on. It does not matter which bill you selected when you clicked Record payment. The dialog suggests the **total due through the selected bill** (that bill plus any earlier unpaid bills).
+- A payment smaller than what is owed leaves the remainder on the bill (status *Partial*). The unpaid amount appears as **Balance forward** on the customer's next bill, and the statement's **Total due** adds it to the new charges.
+- A payment equal to what is owed marks the bills *Paid*.
+- A payment larger than what is owed settles every unpaid bill and the extra is **kept as account credit**. Nothing is handed back as change.
+- Credit is applied automatically to the **next bill you save** for that customer. If the credit is more than the bill, the rest stays on the account for the following month. Credit used on a bill shows as a "Credit applied" line and in the notes under the statement.
+- A bill preview shows the credit that would be applied, but the credit is only used when you save.
+- If a customer pays when nothing is owed, the whole amount becomes credit.
+- On the Dashboard, **Collections** counts cash applied to bills plus credit used on bills. Credit that has not been used yet is not counted as collected, and appears under **Credit held** instead.
+
+## Reports and CSV export
+
+The **Reports** screen can be filtered by billing month and by service area ("All months" and "All areas" show everything). The month list contains the months that have bills. Exporting writes the rows currently shown, and the CSV includes a "Billing month" and a "Service area" column so it is clear what each file covers.
+
+## Saved data
+
+- Data is written to `cowd_data.json` (in the same folder as the program) every time you add or change something. Writes go to a temporary file first and then replace the real file, so a crash in the middle of a save cannot damage it.
+- You can open the file in any text editor. Money is stored as text, such as `"1358.90"`, so cents stay exact.
+- **Back up** by copying the file. **Start over** by closing the app and deleting it.
+- If the file is damaged or from a different version, the app shows a warning, renames it to `cowd_data.json.bad` so it is not overwritten, and starts with empty records.
+- If the program cannot write the file (for example, a read-only folder), it shows an error and your changes stay in memory only until you close the app.
+
+## Limits of this version
+
+- **Rates start in 2026.** Earlier months need tariffs added on the **Tariffs** screen.
+- One bill per account per month, and no bill deletion or editing after saving.
+- Taxes and penalties are not included.
+- Only one user and one computer: the JSON file is not meant to be shared or edited by several people at once.
 
 ## Changing the built-in rates
 
-In `rates.py`, `RATE_TABLES` has one entry per service area:
+In `rates.py`, the `RATE_TABLES` section holds the published rates, one entry per service area:
 
 - `sizes` is the list of meter sizes the area has rates for.
 - `minimums` lists the minimum charge for each size, in the same order as `sizes`.
-- `brackets` holds the rate brackets as `upper=rate` pairs ending with `*=rate`. The first 10 m³ are covered by the minimum charge.
-- `note` is the source text shown for the tariff.
+- `brackets` holds the rate brackets, written as `upper=rate` pairs ending with `*=rate`.
+- `note` is the source text shown in the Tariffs table.
 
-Residential and Government accounts share one published rate group. Commercial accounts use the "Commercial / Industrial" group.
+The built-in rates are copied into `cowd_data.json` the first time the app runs with no save file. After that, editing `rates.py` does **not** change saved data. To use new built-in rates, delete `cowd_data.json` (which also erases your customers and bills), or edit the tariffs on the **Tariffs** screen instead.
+
+## Notes for the instructor review
+
+- The Main Service Area rates were checked against the published table (including the 3 inch Residential and 1 inch Commercial minimums that were previously flagged), and all values match.
+- The Youngsville table does not state an effective date, so none is shown. On its published 3 inch and 4 inch Residential rows, the 31–40 m³ rate (35.65) is printed in a shifted column. It is treated as the 31–40 m³ rate, like the other rows. Confirm this against the original.
+- Treating the first 10 m³ as covered by the minimum charge matches the main table's layout, where the first bracket starts at 11 m³.
+- The built-in tariffs have no end date because the published tables do not give one. If COWD publishes a new table, add it as a new tariff with a first month, and set the old one's last month to the month before.
+- Credit and balance forward are tracked per customer, not per bill. Payments are allocated oldest-first, which is the usual utility convention.
+- Use fictional data only.
