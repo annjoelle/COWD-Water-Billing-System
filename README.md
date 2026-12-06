@@ -54,7 +54,7 @@ python -m unittest -v
 
    It also fills in the billing form for "Sample Resident" with readings of 100 → 145 m³ for November 2026.
 2. You land on **Readings & Billing**. Click **Compute preview**. The itemized bill for 45 m³ appears, totaling **PHP 1,358.90**. Nothing is saved yet.
-3. To see the other service area, choose "Sample Subdivision Resident" in the account list and preview again. The same 45 m³ now costs **PHP 1,448.90**. (Choosing an account fills in the previous reading from that customer's last saved bill, or clears it if there is none, so re-enter 100 and 145 for this customer.)
+3. To see the other service area, choose "Sample Subdivision Resident" in the account list and preview again. The same 45 m³ now costs **PHP 1,448.90**. (Choosing an account fills in the previous reading from that customer's latest bill before the selected month, or clears it if there is none, so re-enter 100 and 145 for this customer.)
 4. Click **Save bill**. The bill is posted as `B0001`.
 5. Go to **Payments & History**, click the bill in the list, then click **Record payment**.
 6. Enter the cash received. The dialog shows how much is applied to unpaid bills, how much is kept as credit, and what is still unpaid. Click **Confirm payment**.
@@ -77,7 +77,7 @@ The practice example only loads when there are no customers yet. Because your da
 | **Dashboard** | Six summary cards: active customers, water billed, total billed, collections, outstanding, and credit held. Also has the practice example button. |
 | **Customers & Meters** | Add, edit, and search customers. Each has an account ID, name, classification, **service area**, optional business type, and a meter (ID and size). The meter sizes offered depend on the service area chosen. "Remove / deactivate" marks the account inactive but keeps its billing history and any credit. |
 | **Tariffs** | View, add, and edit rate schedules: service area, classification, meter size, first and last month, minimum charge, included volume, and brackets. A blank last month means the schedule is ongoing. |
-| **Readings & Billing** | Choose a customer, then a billing month and year. The previous reading fills in from the customer's last saved bill, and you enter the current reading, preview, then save. An optional alert threshold warns you about high usage. |
+| **Readings & Billing** | Choose a customer, then a billing month and year. The previous reading fills in from the customer's latest bill before the selected month. If there is none, enter it manually. Then enter the current reading, preview, and save. An optional alert threshold warns you about high usage. |
 | **Payments & History** | Filter bills by customer or month, view the full itemized statement, and record payments. The month filter lists the months that have bills. |
 | **Reports** | Totals per classification (customers, usage, billed, collected, balance) for a chosen month and service area, with CSV export. |
 

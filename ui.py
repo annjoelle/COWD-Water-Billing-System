@@ -533,11 +533,13 @@ class App:
         form.pack(side="left", fill="y", padx=(0, 16))
         self.label(form, "Meter readings", style="H2.TLabel").pack(anchor="w")
         self.r_account, self.r_account_box = self.combo(form, "Account ID", [])
-        self.r_account_box.bind("<<ComboboxSelected>>", self.account_chosen)
+        self.r_account_box.bind("<<ComboboxSelected>>", self.fill_previous_reading)
         self.label(form, "Billing month").pack(anchor="w", pady=(8, 2))
         self.r_month = MonthPicker(form)
         self.r_month.set(date.today().strftime("%Y-%m"))
         self.r_prev, _ = self.entry(form, "Previous reading (m³)")
+        self.r_month.month.trace_add("write", self.fill_previous_reading)
+        self.r_month.year.trace_add("write", self.fill_previous_reading)
         self.r_curr, _ = self.entry(form, "Current reading (m³)")
         self.r_alert, _ = self.entry(form, "Alert threshold (m³, optional)")
         row = ttk.Frame(form, style="Card.TFrame")
@@ -551,14 +553,23 @@ class App:
         self.label(self.result, "Choose an account, enter readings, then Compute preview.",
                    foreground=MUTED).pack(anchor="w")
 
-    def account_chosen(self, event=None):
-        """Fill in the previous reading from the customer's most recent saved bill."""
-        last = self.records.last_reading(self.account_of(self.r_account.get()))
+    def fill_previous_reading(self, *_):
+        """Update the suggested reading when the account, month, or year changes."""
+        account = self.account_of(self.r_account.get())
+        try:
+            period = self.r_month.value()
+        except ValueError:
+            period = ""  # A typed year can be incomplete.
+        if not account or not period:
+            self.r_prev.set("")
+            return
+        last = self.records.last_reading(account, before_period=period)
         if last is None:
             self.r_prev.set("")
+            self.status.set("No earlier bill for this account. Enter the previous reading manually.")
         else:
             self.r_prev.set(f"{last:.2f}")
-            self.status.set(f"Previous reading filled in from the last saved bill ({last:.2f} m³).")
+            self.status.set(f"Previous reading filled in from the latest earlier bill ({last:.2f} m³).")
 
     def clear_readings(self):
         for var in (self.r_account, self.r_month, self.r_prev, self.r_curr, self.r_alert):
