@@ -278,9 +278,10 @@ class Records:
         self.bills.append(bill)
         return bill
 
-    def last_reading(self, account):
-        """Current reading on the account's most recent bill, or None if it has none."""
-        bills = [bill for bill in self.bills if bill.account == account]
+    def last_reading(self, account, *, before_period=None):
+        """Newest saved reading for the account, optionally before a billing month."""
+        bills = [bill for bill in self.bills
+                 if bill.account == account and (before_period is None or bill.period < before_period)]
         return max(bills, key=lambda bill: bill.period).current if bills else None
 
     def unpaid_bills(self, account):

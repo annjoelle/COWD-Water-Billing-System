@@ -35,7 +35,7 @@ python main.py
 | `rates.py` | The built-in rate tables (`RATE_TABLES`) and `seed_tariffs`. Edit this file when new rates are published. |
 | `storage.py` | Saves and loads everything as JSON (`cowd_data.json`). |
 | `ui.py` | The Tkinter interface: theme, sidebar, the six screens, dialogs, and CSV export. |
-| `test_billing.py` | 34 automated tests for the billing logic, rates, reports, input checks, and storage. |
+| `test_billing.py` | 25 automated tests for the billing logic, rates, and storage. |
 | `.gitignore` | Keeps your saved data (`cowd_data.json`, `.bad`, `.tmp`) and `__pycache__` out of Git. |
 | `cowd_data.json` | Created the first time you save something. This is your data. |
 
@@ -55,7 +55,7 @@ python -m unittest -v
 
    It also fills in the billing form for "Sample Resident" with readings of 100 → 145 m³ for November 2026.
 2. You land on **Readings & Billing**. Click **Compute preview**. The itemized bill for 45 m³ appears, totaling **PHP 1,358.90**. Nothing is saved yet.
-3. To see the other service area, choose "Sample Subdivision Resident" in the account list and preview again. The same 45 m³ now costs **PHP 1,448.90**. (Choosing an account fills in the previous reading from that customer's last saved bill, or clears it if there is none, so re-enter 100 and 145 for this customer.)
+3. To see the other service area, choose "Sample Subdivision Resident" in the account list and preview again. The same 45 m³ now costs **PHP 1,448.90**. (Choosing an account fills in the previous reading from that customer's latest bill before the selected month, or clears it if there is none, so re-enter 100 and 145 for this customer.)
 4. Click **Save bill**. The bill is posted as `B0001`.
 5. Go to **Payments & History**, click the bill in the list, then click **Record payment**.
 6. Enter the cash received. The dialog shows how much is applied to unpaid bills, how much is kept as credit, and what is still unpaid. Click **Confirm payment**.
@@ -66,7 +66,7 @@ python -m unittest -v
 Starting from "Sample Resident" and bill `B0001` (PHP 1,358.90):
 
 1. Record a payment of **1500.00**. The bill is Paid, **PHP 141.10** is kept as credit, and the Dashboard's **Credit held** card shows it.
-2. On **Readings & Billing**, choose Sample Resident again. The previous reading fills in as 145.00. Set the month to **December 2026**, enter a current reading of 155 (10 m³), and preview. The minimum charge of PHP 218.40 is reduced by the PHP 141.10 credit, leaving **PHP 77.30** to pay. Save it and the credit is used up.
+2. On **Readings & Billing**, choose Sample Resident again. Set the month to **December 2026**; the previous reading fills in as 145.00. Enter a current reading of 155 (10 m³), and preview. The minimum charge of PHP 218.40 is reduced by the PHP 141.10 credit, leaving **PHP 77.30** to pay. Save it and the credit is used up.
 3. Instead of paying 1500.00 in step 1, try paying only **1000.00**. The bill stays Partial with PHP 358.90 unpaid, and that amount shows as **Balance forward** on the next month's bill.
 
 The practice example only loads when there are no customers yet. Because your data is now saved, it will not load again on a later run. To start over, close the app and delete `cowd_data.json`.
@@ -78,7 +78,7 @@ The practice example only loads when there are no customers yet. Because your da
 | **Dashboard** | Six summary cards: active customers, water billed, total billed, collections, outstanding, and credit held. Also has the practice example button. |
 | **Customers & Meters** | Add, edit, and search customers (double-click a row to edit it). Each has an account ID, name, classification, **service area**, optional business type, and a meter (ID and size). The meter sizes offered depend on the service area chosen. "Remove / deactivate" marks the account inactive but keeps its billing history and any credit. |
 | **Tariffs** | View, add, edit, and remove rate schedules: service area, classification, meter size, first and last month, minimum charge, included volume, and brackets. A blank last month means the schedule is ongoing. Double-click a row to edit it, or select it and use **Edit tariff** or **Remove tariff**. Removing a tariff does not change saved bills. |
-| **Readings & Billing** | Choose a customer, then a billing month and year. The previous reading fills in from the customer's last saved bill, and you enter the current reading, preview, then save. |
+| **Readings & Billing** | Choose a customer, then a billing month and year. The previous reading updates from the customer's latest bill before the selected month, or is cleared if there is none. Enter the readings, preview, then save. New bills must still be later than the account's latest bill. |
 | **Payments & History** | Filter bills by customer or month, view the full itemized statement, and record payments. The month filter lists the months that have bills. |
 | **Reports** | Totals per classification (customers, usage, billed, collected, balance) for a chosen month and service area, with CSV export. |
 
@@ -177,7 +177,7 @@ This version fixes a data-loss bug, tightens the reading checks and tidies the T
 |---|---|
 | `ui.py` | **Tariffs screen:** new **Remove tariff** button (with a confirmation), and double-clicking a tariff or customer row now opens it for editing. **Tables and scroll bars:** column headings and scroll bars no longer turn white when the mouse is over them. **Add/Edit tariff:** classification and meter size are now dropdowns. **Readings & Billing:** the optional alert threshold was removed. **Bug fix:** *Save bill* now saves `cowd_data.json` straight away. Before, a new bill was only written to disk by the next payment, customer or tariff change, so closing the app right after saving a bill lost it. Also added a dialog for unexpected errors, which used to appear only in the console. |
 | `billing.py` | New `Records.remove_tariff`. A new bill's previous reading must equal the account's last saved current reading, and its month must be later than the account's latest bill. This stops gaps and out-of-order months in the meter history. |
-| `test_billing.py` | Grew from 23 to 34 tests: reading continuity (4), report totals and filters (3), input checks for `number`, `month` and `parse_brackets` (3), and removing a tariff (1). |
+| `test_billing.py` | Includes 25 tests, with regression coverage for date-aware reading lookup and the chronological billing rule. |
 | `README.md` | This section, the new reading rule, the new limit, the `Receipt` class and the test count. |
 | `.gitignore` | New file. |
 
