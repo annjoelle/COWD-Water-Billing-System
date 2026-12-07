@@ -91,18 +91,31 @@ class DatesAndTariffs(unittest.TestCase):
         records.issue(customer, "2026-12", D("145"), D("160"))
         self.assertEqual(records.last_reading("A1"), D("160"))
 
+
     def test_backdated_reading_ignores_same_month_newer_bills_and_other_accounts(self):
         records = new_records()
         customer = add_customer(records)
         other = add_customer(records, "A2")
-        records.issue(customer, "2026-12", D("140"), D("160"))
         records.issue(customer, "2026-09", D("90"), D("100"))
         records.issue(customer, "2026-10", D("100"), D("120"))
+        records.issue(customer, "2026-12", D("120"), D("160"))
         records.issue(other, "2026-11", D("200"), D("240"))
         self.assertEqual(records.last_reading("A1", before_period="2026-11"), D("120"))
         self.assertEqual(records.last_reading("A1", before_period="2026-12"), D("120"))
         self.assertEqual(records.last_reading("A1", before_period="2027-01"), D("160"))
         self.assertIsNone(records.last_reading("A1", before_period="2026-09"))
+
+    def test_backdated_billing_and_discontinuous_readings_remain_rejected(self):
+        records = new_records()
+        customer = add_customer(records)
+        records.issue(customer, "2026-12", D("140"), D("160"))
+        with self.assertRaisesRegex(ValueError, "Bill a later month"):
+            records.build_bill(customer, "2026-11", D("100"), D("140"))
+        with self.assertRaisesRegex(ValueError, "Bill a later month"):
+            records.issue(customer, "2026-11", D("100"), D("140"))
+        with self.assertRaisesRegex(ValueError, "previous reading must match"):
+            records.issue(customer, "2027-01", D("150"), D("170"))
+        self.assertEqual(len(records.bills), 1)
 
 
 class CreditAndCarryForward(unittest.TestCase):

@@ -5,6 +5,7 @@ Started from main.py. Billing logic is in billing.py and rates are in rates.py.
 
 import csv
 import tkinter as tk
+import traceback
 from datetime import date
 from tkinter import filedialog, messagebox, ttk
 
@@ -12,7 +13,7 @@ import storage
 from billing import (MAIN_AREA, MONTH_NAMES, ONGOING, OUTSIDE_AREA, SERVICE_AREAS, ZERO, Customer,
                      Meter, Records, Tariff, describe, month, number, parse_brackets, parse_label,
                      peso, period_label, required)
-from rates import seed_tariffs, source_name
+from rates import CLASSIFICATIONS, METER_SIZES, seed_tariffs, source_name
 
 # ---------------------------------------------------------------- theme
 BG, SIDE, CARD, CARD2 = "#0d1626", "#0f1b30", "#1a2744", "#22345a"
@@ -47,12 +48,24 @@ def apply_theme(root):
     s.map("NavActive.TButton", background=[("active", CARD2)])
     s.configure("Treeview", background=CARD, fieldbackground=CARD, rowheight=30, borderwidth=0)
     s.configure("Treeview.Heading", background=CARD2, foreground=TEXT, font=(FONT, 10, "bold"))
+    s.map("Treeview.Heading", background=[("active", "#2d4472"), ("pressed", "#2d4472")],
+          foreground=[("active", TEXT), ("pressed", TEXT)])
     s.map("Treeview", background=[("selected", CARD2)], foreground=[("selected", TEXT)])
     s.configure("TEntry", fieldbackground=BG, foreground=TEXT, insertcolor=TEXT, bordercolor=CARD2, padding=5)
     s.configure("TCombobox", fieldbackground=BG, background=CARD2, foreground=TEXT,
                 arrowcolor=TEXT, bordercolor=CARD2, padding=5)
     s.map("TCombobox", fieldbackground=[("readonly", BG)], foreground=[("readonly", TEXT)],
           selectbackground=[("readonly", BG)], selectforeground=[("readonly", TEXT)])
+    s.map("TCombobox", background=[("active", "#2d4472"), ("pressed", "#2d4472")])
+    s.configure("Vertical.TScrollbar", background=CARD2, troughcolor=BG, bordercolor=BG,
+                lightcolor=CARD2, darkcolor=CARD2, arrowcolor=TEXT)
+    s.configure("Horizontal.TScrollbar", background=CARD2, troughcolor=BG, bordercolor=BG,
+                lightcolor=CARD2, darkcolor=CARD2, arrowcolor=TEXT)
+    for name in ("Vertical.TScrollbar", "Horizontal.TScrollbar"):
+        s.map(name, background=[("active", "#3a5a96"), ("pressed", "#3a5a96")],
+              lightcolor=[("active", "#3a5a96"), ("pressed", "#3a5a96")],
+              darkcolor=[("active", "#3a5a96"), ("pressed", "#3a5a96")],
+              arrowcolor=[("active", TEXT), ("pressed", TEXT)])
     root.option_add("*TCombobox*Listbox.background", BG)
     root.option_add("*TCombobox*Listbox.foreground", TEXT)
     root.option_add("*TCombobox*Listbox.selectBackground", CARD2)
@@ -95,6 +108,7 @@ class MonthPicker:
 class App:
     def __init__(self, root):
         self.root = root
+        root.report_callback_exception = self.unexpected_error
         self.records = self.load_records()
         root.title("COWD Water Billing | Desktop")
         root.geometry("1280x780")
@@ -127,6 +141,13 @@ class App:
         self.build_history(self.pages["Payments & History"])
         self.build_reports(self.pages["Reports"])
         self.show("Dashboard")
+
+    def unexpected_error(self, kind, value, trace):
+        """Show errors that no screen expected, instead of failing silently in the console."""
+        traceback.print_exception(kind, value, trace)
+        messagebox.showerror("Unexpected error",
+                             f"Something went wrong:\n{value!r}\n\n"
+                             "Please note what you were doing and tell the group.", parent=self.root)
 
     # ---- saving and loading
     def load_records(self):
@@ -277,7 +298,7 @@ class App:
         tip = self.card(page, fill="x", pady=16)
         self.label(tip, "Practice example", style="H2.TLabel").pack(anchor="w")
         self.label(tip, "Adds four fictional accounts (Residential, Government and Commercial in the Main Service Area,\n"
-                        "plus one Residential in the Youngsville Subdivision) with ½-inch meters\n"
+                        "plus one Residential Outside Main Service Area with ½-inch meters\n"
                         "and fills the billing form with the guide's 100 → 145 m³ example.",
                    foreground=MUTED).pack(anchor="w", pady=6)
         ttk.Button(tip, text="Load practice example", style="Accent.TButton",
@@ -333,6 +354,12 @@ class App:
                                    command=lambda: self.run(lambda: self.customer_dialog(self.chosen_customer())))
         self.btn_edit.pack(side="right", padx=8)
         self.customer_table.bind("<<TreeviewSelect>>", self.customer_selected)
+        self.customer_table.bind("<Double-1>", self.customer_double_click)
+
+    def customer_double_click(self, event):
+        """Double-clicking a row opens it for editing (a click on the heading does nothing)."""
+        if self.customer_table.identify_row(event.y):
+            self.run(lambda: self.customer_dialog(self.chosen_customer()))
 
     def chosen_customer(self):
         return self.records.customer(self.selected(self.customer_table, "a customer"))
@@ -459,6 +486,7 @@ class App:
         self.tariff_table.column("Service area", width=150)
         self.tariff_table.column("Source", width=260)
         self.tariff_table.bind("<<TreeviewSelect>>", self.tariff_selected)
+        self.tariff_table.bind("<Double-1>", self.tariff_double_click)
         foot = ttk.Frame(box, style="Card2.TFrame", padding=8)
         foot.pack(fill="x", pady=(8, 0))
         self.tariff_hint = self.label(foot, "Select a rate schedule to see its brackets.", CARD2, foreground=MUTED)
@@ -466,6 +494,9 @@ class App:
         self.btn_tariff = ttk.Button(foot, text="Edit tariff", state="disabled",
                                      command=lambda: self.run(lambda: self.tariff_dialog(self.chosen_tariff())))
         self.btn_tariff.pack(side="right")
+        self.btn_remove_tariff = ttk.Button(foot, text="Remove tariff", state="disabled",
+                                            command=lambda: self.run(self.remove_tariff))
+        self.btn_remove_tariff.pack(side="right", padx=8)
 
     def chosen_tariff(self):
         return self.records.tariffs[int(self.selected(self.tariff_table, "a rate schedule"))]
@@ -473,6 +504,7 @@ class App:
     def tariff_selected(self, event=None):
         selection = self.tariff_table.selection()
         self.btn_tariff.configure(state="normal" if selection else "disabled")
+        self.btn_remove_tariff.configure(state="normal" if selection else "disabled")
         if selection:
             t = self.records.tariffs[int(selection[0])]
             self.tariff_hint.configure(
@@ -481,14 +513,38 @@ class App:
         else:
             self.tariff_hint.configure(text="Select a rate schedule to see its brackets.")
 
+    def tariff_double_click(self, event):
+        """Double-clicking a row opens it for editing (a click on the heading does nothing)."""
+        if self.tariff_table.identify_row(event.y):
+            self.run(lambda: self.tariff_dialog(self.chosen_tariff()))
+
+    def remove_tariff(self):
+        tariff = self.chosen_tariff()
+        if not messagebox.askyesno(
+                "Remove tariff",
+                f"Remove the {tariff.area} · {tariff.classification} · {tariff.size} rate schedule "
+                f"({tariff.start} to {'ongoing' if tariff.end == ONGOING else tariff.end})?\n\n"
+                "Saved bills keep their original rates. Customers cannot be billed for those months "
+                "until another tariff covers them.", parent=self.root):
+            return None
+        self.records.remove_tariff(tariff)
+        self.persist()
+        self.refresh()
+        return "Tariff removed. Saved bills keep their original rates."
+
     def tariff_dialog(self, existing=None):
         top, form = self.modal("Edit tariff" if existing else "Add tariff")
         self.label(form, "Edit tariff" if existing else "Add tariff", style="H2.TLabel").pack(anchor="w")
         t = existing
+        # the standard choices, plus anything already used in a saved tariff
+        classes = list(CLASSIFICATIONS) + sorted(
+            {x.classification for x in self.records.tariffs} - set(CLASSIFICATIONS))
+        sizes = list(METER_SIZES) + sorted(
+            {x.size for x in self.records.tariffs} - set(METER_SIZES))
         fields = [
             self.combo(form, "Service area", SERVICE_AREAS, t.area if t else MAIN_AREA)[0],
-            self.entry(form, "Classification", t.classification if t else "")[0],
-            self.entry(form, "Meter size", t.size if t else "")[0],
+            self.combo(form, "Classification", classes, t.classification if t else classes[0])[0],
+            self.combo(form, "Meter size", sizes, t.size if t else sizes[0])[0],
             self.entry(form, "First month (YYYY-MM)", t.start if t else "")[0],
             self.entry(form, "Last month (YYYY-MM, blank = ongoing)",
                        "" if not t or t.end == ONGOING else t.end)[0],
@@ -541,7 +597,6 @@ class App:
         self.r_month.month.trace_add("write", self.fill_previous_reading)
         self.r_month.year.trace_add("write", self.fill_previous_reading)
         self.r_curr, _ = self.entry(form, "Current reading (m³)")
-        self.r_alert, _ = self.entry(form, "Alert threshold (m³, optional)")
         row = ttk.Frame(form, style="Card.TFrame")
         row.pack(fill="x", pady=12)
         ttk.Button(row, text="Compute preview", command=lambda: self.run(self.preview_bill)).pack(side="left")
@@ -559,20 +614,22 @@ class App:
         try:
             period = self.r_month.value()
         except ValueError:
-            period = ""  # A typed year can be incomplete.
+            period = ""
         if not account or not period:
             self.r_prev.set("")
             return
         last = self.records.last_reading(account, before_period=period)
-        if last is None:
-            self.r_prev.set("")
+        self.r_prev.set("" if last is None else f"{last:.2f}")
+        latest = max((bill.period for bill in self.records.bills if bill.account == account), default="")
+        if latest and period <= latest:
+            self.status.set(f"The latest bill for this account is {period_label(latest)}. Bill a later month.")
+        elif last is None:
             self.status.set("No earlier bill for this account. Enter the previous reading manually.")
         else:
-            self.r_prev.set(f"{last:.2f}")
             self.status.set(f"Previous reading filled in from the latest earlier bill ({last:.2f} m³).")
 
     def clear_readings(self):
-        for var in (self.r_account, self.r_month, self.r_prev, self.r_curr, self.r_alert):
+        for var in (self.r_account, self.r_month, self.r_prev, self.r_curr):
             var.set("")
         for child in self.result.winfo_children():
             child.destroy()
@@ -585,24 +642,19 @@ class App:
         return (self.records.customer(account), period,
                 number(self.r_prev.get()), number(self.r_curr.get()))
 
-    def alert_text(self, bill):
-        text = self.r_alert.get().strip()
-        if text and bill.usage > number(text):
-            return f" High consumption: {bill.usage:f} m³ exceeds {number(text):f} m³."
-        return ""
-
     def preview_bill(self):
         customer, period, previous, current = self.read_form()
         bill = self.records.build_bill(customer, period, previous, current)
         self.render_bill(self.result, bill, unsaved=True)
-        return f"Preview total: {peso(bill.total)}." + self.alert_text(bill)
+        return f"Preview total: {peso(bill.total)}."
 
     def save_bill(self):
         customer, period, previous, current = self.read_form()
         bill = self.records.issue(customer, period, previous, current)
+        self.persist()
         self.render_bill(self.result, bill)
         self.refresh()
-        return f"{bill.bill_id} saved for {peso(bill.total)}." + self.alert_text(bill)
+        return f"{bill.bill_id} saved for {peso(bill.total)}."
 
     def render_bill(self, holder, bill, unsaved=False):
         """Shared bill view used by Readings & Billing and Payments & History."""
