@@ -228,6 +228,10 @@ class Records:
         else:
             self.tariffs[self.tariffs.index(replace)] = tariff
 
+    def remove_tariff(self, tariff):
+        """Delete a rate schedule. Saved bills keep the rates they were calculated with."""
+        self.tariffs.remove(tariff)
+
     def build_bill(self, customer, period, previous, current, adjustment=None, bill_id="PREVIEW"):
         """Validate and compute a bill WITHOUT storing it (used by Preview and by issue)."""
         if not customer.active or customer.meter is None:
@@ -242,6 +246,15 @@ class Records:
         if len(matches) != 1:
             raise ValueError("Exactly one matching tariff is required for this service area, class, "
                              "meter size, and month.")
+        earlier = [bill for bill in self.bills if bill.account == customer.account]
+        if earlier:                              # readings must continue from the last saved bill
+            latest = max(earlier, key=lambda bill: bill.period)
+            if period <= latest.period:
+                raise ValueError(f"The latest bill for this account is {period_label(latest.period)}. "
+                                 "Bill a later month.")
+            if previous != latest.current:
+                raise ValueError(f"The previous reading must match the last bill's current reading "
+                                 f"({latest.current:.2f} m³).")
         usage = customer.meter.consumption(previous, current)
         bill = Billing(bill_id, customer, period, matches[0], previous, current, usage)
         if adjustment:
